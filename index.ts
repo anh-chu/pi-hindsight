@@ -1088,7 +1088,14 @@ async function reflectBank(
       return { ok: false, error: `HTTP ${res.status} ${String(bodyText).slice(0, 120)}`, permanent };
     }
     const data = await res.json();
-    const synthesis = typeof data.synthesis === "string" ? data.synthesis : "";
+    // v1.2.0 reflect returns {text: "…"} (verified live); older builds used
+    // {synthesis}. Accept both — the official client reads .text.
+    const synthesis =
+      typeof data.text === "string" && data.text.trim()
+        ? data.text
+        : typeof data.synthesis === "string"
+          ? data.synthesis
+          : "";
     return { ok: true, body: synthesis };
   } catch (e: any) {
     return { ok: false, error: String(e) };
@@ -1638,7 +1645,9 @@ export default function hindsightExtension(pi: ExtensionAPI) {
         clearTimeout(timeout);
         if (res.ok) {
           const data = await res.json();
-          return { content: [{ type: "text" as const, text: data.synthesis || JSON.stringify(data) }], details: {} };
+          // v1.2.0 returns {text}; older builds {synthesis} — accept both
+          const out = (typeof data.text === "string" && data.text.trim()) ? data.text : (data.synthesis || JSON.stringify(data));
+          return { content: [{ type: "text" as const, text: out }], details: {} };
         }
         return { content: [{ type: "text" as const, text: "Failed to reflect." }], details: {}, isError: true };
       } catch (e) {

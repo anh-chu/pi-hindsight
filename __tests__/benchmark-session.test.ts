@@ -61,7 +61,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(init.body) : {};
     fetchCalls.push({ url, body });
     if (url.includes("/reflect")) {
-      return { ok: true, status: 200, json: async () => ({ synthesis: "Synthesized project context." }) } as any;
+      return { ok: true, status: 200, json: async () => ({ text: "Synthesized project context." }) } as any;
     }
     if (url.includes("/memories/recall")) {
       // Recall hits for every non-core query so per_message/recall modes inject
@@ -129,6 +129,15 @@ describe("20-turn structural benchmark", () => {
     expect(names).toContain("inject_ok");
     expect(names.filter((n: string) => n === "inject_ok").length).toBe(1);
     expect(names).toContain("retain_ok");
+  });
+
+  it("reflect: accepts the real v1.2.0 response shape ({text})", async () => {
+    const { injections, handlerReturns } = await runSession(
+      ["api_url = http://hindsight.test", "api_key = testkey", "project_bank_id = pi::bench"],
+      3,
+    );
+    expect(injections).toBe(1);
+    expect(handlerReturns[0]?.message?.content).toContain("Synthesized project context.");
   });
 
   it("per_message mode preserves the old call shape (one recall per turn)", async () => {
