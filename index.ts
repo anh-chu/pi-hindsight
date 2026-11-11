@@ -570,15 +570,31 @@ function getRetainBanks(config: HindsightConfig, prompt: string): string[] {
   return Array.from(banks);
 }
 
+/** Extract plain text from a user message's content — string or OpenAI-style
+ * content-block array ([{type:"text",text:"…"}]). Never returns the raw JSON:
+ * the JSON becomes the recall/reflect query and the search runs on wrapper
+ * boilerplate instead of the user's words (seen live: a whole session's
+ * synthesis keyed on '[{"type":"text","text":…}]'). */
+export function userMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((b: any) => b?.type === "text" && typeof b.text === "string")
+      .map((b: any) => b.text)
+      .join("\n")
+      .trim();
+  }
+  return "";
+}
+
 function getLastUserMessage(ctx: any, fallbackPrompt: string): string {
   try {
     const entries = ctx.sessionManager?.getEntries() || [];
     for (let i = entries.length - 1; i >= 0; i--) {
       const e = entries[i];
-      if (e.type === "message" && e.message?.role === "user") {
-        return typeof e.message.content === "string"
-          ? e.message.content
-          : JSON.stringify(e.message.content);
+ if (e.type === "message" && e.message?.role === "user") {
+        const text = userMessageText(e.message.content);
+        if (text) return text;
       }
     }
   } catch (e) {}

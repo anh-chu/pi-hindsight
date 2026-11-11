@@ -281,3 +281,64 @@ describe("query-path wiring", () => {
     expect(content).not.toContain("<system-reminder>");
   });
 });
+
+describe("userMessageText (pi content-block arrays)", () => {
+  let realHome: string | undefined;
+  let tmpHome: string | undefined;
+  beforeEach(() => {
+    realHome = process.env.HOME;
+    tmpHome = mkdtempSync(join(tmpdir(), "pi-hindsight-umb-"));
+    process.env.HOME = tmpHome;
+    for (const k of Object.keys(process.env)) {
+      if (k.startsWith("HINDSIGHT_")) delete process.env[k];
+    }
+    mkdirSync(join(tmpHome, ".hindsight"), { recursive: true });
+    fetchCalls.length = 0;
+    (global as any).fetch = vi.fn(async (url: string, init: any) => {
+      fetchCalls.push({ url, body: init?.body ? JSON.parse(init.body) : {} });
+      return { ok: true, status: 200, json: async () => ({ results: [], synthesis: "" }) } as any;
+    });
+  });
+  afterEach(() => {
+    if (realHome !== undefined) process.env.HOME = realHome;
+    if (tmpHome) rmSync(tmpHome, { recursive: true, force: true });
+  });
+
+  it("extracts text blocks from an OpenAI-style content array", async () => {
+    const { userMessageText } = await import("../index.ts");
+    expect(userMessageText([{ type: "text", text: "hello" }])).toBe("hello");
+    expect(userMessageText([{ type: "text", text: "a" }, { type: "text", text: "b" }])).toBe("a\nb");
+    expect(userMessageText([{ type: "image", source: {} }, { type: "text", text: "keep" }])).toBe("keep");
+  });
+  it("passes strings through and never returns raw JSON", async () => {
+    const { userMessageText } = await import("../index.ts");
+    expect(userMessageText("plain")).toBe("plain");
+    expect(userMessageText([{ type: "text", text: "words" }])).not.toContain('"type"');
+    expect(userMessageText([{ type: "tool_result" }])).toBe("");
+    expect(userMessageText(null)).toBe("");
+  });
+  it("wiring: a content-array user prompt is the reflect query, not JSON", async () => {
+    writeFileSync(join(tmpHome!, ".hindsight", "config"), [
+      "api_url = http://hindsight.test",
+      "api_key = testkey",
+      "project_bank_id = pi::wsp3",
+    ].join("\n"));
+    await importFresh();
+    const ctx = {
+      cwd: process.cwd(),
+      ui: { setStatus: () => {}, notify: () => {} },
+      sessionManager: {
+        getSessionId: () => "s",
+        getEntries: () => [{
+          type: "message",
+          message: { role: "user", content: [{ type: "text", text: "fix the flaky retry test" }] },
+        }],
+      },
+    };
+    await handlers["before_agent_start"]({}, ctx);
+    const reflectCall = fetchCalls.find(c => c.url.includes("/reflect"));
+    expect(reflectCall).toBeDefined();
+    expect(reflectCall!.body.query).toBe("fix the flaky retry test");
+    expect(String(reflectCall!.body.query)).not.toContain('"type"');
+  });
+});
